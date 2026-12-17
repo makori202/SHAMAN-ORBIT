@@ -1,0 +1,49 @@
+name: Build SHAMAN ORBIT for Windows
+
+on:
+  push:
+    paths:
+      - 'SHAMAN-ORBIT-Source.zip'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Test the sound engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source
+        run: python -m zipfile -e SHAMAN-ORBIT-Source.zip project
+      - name: Check source and configure tests
+        working-directory: project
+        run: |
+          python tools/comment_guard.py
+          cmake -S . -B build -DSHAMAN_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Build and run tests
+        working-directory: project
+        run: |
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Build and verify the x64 VST3
+    needs: engine
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source
+        run: python -m zipfile -e SHAMAN-ORBIT-Source.zip project
+      - name: Configure JUCE and MSVC
+        working-directory: project
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Compile the VST3 and processor tests
+        working-directory: project
+        run: cmake --build build --config Release --parallel 2 --target ShamanFX_VST3 ShamanFXPadSim test_orbit
+      - name: Run the ORBIT tests on Windows
+        working-directory: project
+        run: ctest --test-dir build -C Release -R "^orbit$" --output-on-failure
+      - name: Test MIDI playback and WAV export
